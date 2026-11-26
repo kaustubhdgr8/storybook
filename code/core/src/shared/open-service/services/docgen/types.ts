@@ -111,8 +111,9 @@ export interface DocgenProviderDescriptor<TOptions = unknown> {
   /** Absolute path to a module that exports {@link DocgenWorkerModule.createDocgenProvider}. */
   moduleSpecifier: string;
   /**
-   * Configuration handed to the module's `createDocgenProvider`, for values the worker cannot
-   * derive on its own (a workspace root, a tsconfig path, a framework option).
+   * Configuration handed to the module's `createDocgenProvider` and `createSummaryProvider`, for
+   * values the worker cannot derive on its own (a workspace root, a tsconfig path, a framework
+   * option).
    *
    * The value is structured-cloned onto the worker thread, so it must be plain JSON-ish data.
    * Functions, closures and class instances are not permitted: they throw at `postMessage` time.
@@ -121,10 +122,37 @@ export interface DocgenProviderDescriptor<TOptions = unknown> {
 }
 
 /**
+ * What a listing shows of a component: the `name`, `description` and `summary` of the payload its
+ * docgen provider reports.
+ */
+export interface DocgenSummary {
+  name: string;
+  description?: string;
+  summary?: string;
+}
+
+/**
+ * Summarizes the component of each input, in the order given. An `undefined` in an input's place
+ * hands that input to the provider below, as a docgen provider that returns `undefined` does.
+ */
+export type DocgenSummaryProvider = (
+  inputs: DocgenProviderInput[]
+) => (DocgenSummary | undefined)[] | Promise<(DocgenSummary | undefined)[]>;
+
+/**
  * Contract a worker-target docgen module must satisfy. The worker imports the descriptor's
  * `moduleSpecifier` and calls `createDocgenProvider()` once to build the middleware it folds into
- * the provider chain. Integrations implement only this factory — they never touch threading.
+ * the provider chain. Integrations implement only these factories — they never touch threading.
  */
 export interface DocgenWorkerModule<TOptions = unknown> {
   createDocgenProvider: (options?: TOptions) => DocgenMiddleware | Promise<DocgenMiddleware>;
+  /**
+   * Builds the provider of the summaries of this module's docgen payloads, which finds them
+   * without the work that makes docgen slow, such as a type check. Listing components then asks it
+   * instead of extracting docgen for every component. When a module in the chain exports none, the
+   * listing extracts docgen.
+   */
+  createSummaryProvider?: (
+    options?: TOptions
+  ) => DocgenSummaryProvider | Promise<DocgenSummaryProvider>;
 }
