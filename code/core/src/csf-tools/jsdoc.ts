@@ -64,6 +64,32 @@ export function extractJSDocInfo(jsdocComment: string) {
   };
 }
 
+// TypeScript starts a tag at an `@` that opens a line, or that sits between a space and text.
+const TYPESCRIPT_TAG_START = /^[ \t]*@|[ \t]@(?!\s)/m;
+
+/**
+ * Splits a bare docblock body into its description and tag map the way TypeScript does for the
+ * docblock of a declaration, where a tag can start mid-sentence.
+ *
+ * For a docblock that docgen reads through the type checker (`extractComponentJsDocInfo` in
+ * `core/src/component-meta/jsdoc-info.ts`) when only its source is at hand. An inline `{@link}`
+ * stays as written, where the checker prints it by what it resolves to.
+ */
+export function extractDeclarationJSDocInfo(docblock: string) {
+  const [description, ...tagTexts] = docblock.split(TYPESCRIPT_TAG_START);
+  const tags: JsDocTagMap = {};
+  for (const tagText of tagTexts) {
+    const name = /^[\w$-]*/.exec(tagText)![0];
+    // A line of a tag's text loses the indentation that aligns it with the line above.
+    const value = tagText
+      .slice(name.length)
+      .replace(/^[ \t]+/gm, '')
+      .trim();
+    (tags[name] ??= []).push(value);
+  }
+  return { description: description.trim(), tags };
+}
+
 /**
  * Resolves the description, summary, and tag map a docgen payload reports.
  *
