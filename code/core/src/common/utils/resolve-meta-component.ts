@@ -77,7 +77,7 @@ export type MetaComponentResolverOptions =
  * The module resolver the component resolvers use by default: JS and TS sources, with `extensions`
  * tried first, and TypeScript's `.js` specifiers.
  */
-function createSourceModuleResolver(extensions: string[] = []) {
+export function createSourceModuleResolver(extensions: string[] = []) {
   return createModuleResolver({
     extensions: [...extensions, ...jsTsSourceExtensions],
     extensionAlias: typescriptExtensionAlias,

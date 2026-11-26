@@ -44,6 +44,7 @@ export {
 } from './utils/follow-export.ts';
 export * from './utils/component-path-from-story.ts';
 export * from './utils/resolve-meta-component.ts';
+export * from './utils/story-component-docs.ts';
 export * from './utils/subcomponents.ts';
 export * from './utils/remove.ts';
 export * from './utils/resolve-path-in-sb-cache.ts';
