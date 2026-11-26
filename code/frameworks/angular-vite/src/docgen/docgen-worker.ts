@@ -12,6 +12,8 @@ import { loadDocgenTypeScript } from '@storybook/component-meta-typescript';
 import type { AngularDocgenOptions } from './build-docgen.ts';
 import { buildDocgenPayload } from './build-docgen.ts';
 
+export { createSummaryProvider } from './summary.ts';
+
 const workerLogger: ParsingLogger = {
   warn: (message) => logger.warn(`[storybook-angular-vite] ${message}`),
   debug: (message) => logger.debug(`[storybook-angular-vite] ${message}`),

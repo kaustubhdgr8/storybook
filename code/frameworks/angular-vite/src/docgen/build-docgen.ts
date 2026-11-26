@@ -253,8 +253,17 @@ const extractClassDocgen = (
 };
 
 // `default` is an export name, not a class name, so the local binding is the best name so far.
-const displayNameOf = (component: ResolvedMetaComponent) =>
+export const displayNameOf = (component: ResolvedMetaComponent) =>
   component.exportName === 'default' ? component.localName : component.exportName;
+
+// What a payload is named when the meta's `component` resolved to no class.
+export const nameOfUnresolved = (
+  resolution: Exclude<MetaComponentResolution, { component: unknown }>,
+  title: string
+) =>
+  resolution.reason === 'unreadable-component-expression'
+    ? resolution.expression
+    : (title.split('/').at(-1) ?? title);
 
 // One declared subcomponent's entry. A failure stays in the entry's `error`, so one broken
 // subcomponent cannot fail the payload that documents the main component.
@@ -325,10 +334,7 @@ export const buildDocgenPayload = (
     const { error } = unresolvedError(resolved, 'component', storyFilePath);
     return {
       id,
-      name:
-        resolved.reason === 'unreadable-component-expression'
-          ? resolved.expression
-          : (input.entry.title.split('/').at(-1) ?? input.entry.title),
+      name: nameOfUnresolved(resolved, input.entry.title),
       path: storyImportPath,
       jsDocTags: {},
       error,
