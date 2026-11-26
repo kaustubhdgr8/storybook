@@ -25,6 +25,8 @@ import { loadDocgenTypeScript } from '@storybook/component-meta-typescript';
 import { ComponentMetaManager } from '../componentManifest/componentMeta/ComponentMetaManager.ts';
 import { buildDocgenPayloads } from './buildDocgen.ts';
 
+export { createSummaryProvider } from './summary.ts';
+
 export interface ReactDocgenOptions {
   typeScriptSpecifier?: TypeScriptSpecifierForDocgen;
 }
