@@ -4,6 +4,8 @@ import type { DocgenMiddleware } from 'storybook/internal/types';
 
 import { SVELTE_DOCGEN_STORY_FILE_TEST_REGEXP } from './story-file.ts';
 
+export { createSummaryProvider } from './summary.ts';
+
 /**
  * Owns one {@link SvelteComponentMetaManager} for the worker's lifetime: one svelte2tsx program per
  * tsconfig, kept across components and kept fresh by its file watching.
