@@ -92,11 +92,11 @@ function unresolvedComponentError(reason: UnresolvedComponentReason, subject: st
 /**
  * Get last segment of a story title
  */
-function componentNameFromTitle(title: string): string {
+export function componentNameFromTitle(title: string): string {
   return title.split('/').at(-1)!.replace(/\s+/g, '');
 }
 
-function getUsableComponentName(component: string | undefined): string | undefined {
+export function getUsableComponentName(component: string | undefined): string | undefined {
   const name = component?.trim();
   if (!name || NON_COMPONENT_NAMES.has(name.split('.')[0]!) || !META_COMPONENT_NAME.test(name)) {
     return undefined;

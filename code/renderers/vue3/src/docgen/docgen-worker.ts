@@ -15,6 +15,8 @@ import type { DocgenMiddleware } from 'storybook/internal/types';
 import { buildDocgenPayload } from './component-docgen/build-docgen.ts';
 import { VueComponentMetaManager } from './component-docgen/component-meta/vue-project-manager.ts';
 
+export { createSummaryProvider } from './summary.ts';
+
 /**
  * Builds the Vue docgen middleware. Owns one {@link VueComponentMetaManager} for the worker's
  * lifetime: one `vue-component-meta` checker per matched tsconfig, kept warm across components and
