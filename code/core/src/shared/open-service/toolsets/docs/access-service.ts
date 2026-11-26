@@ -5,22 +5,24 @@
  * Two properties make this different from reading the service aggregates directly. Visibility comes
  * from the story index, so the listing matches what core's manifest generator would emit — same
  * `manifest` tag filter, same component selection, same order — instead of whatever happens to have
- * been extracted so far. And single-entry lookups use the per-id queries, so resolving one
- * component never triggers docgen extraction for every component. The names a `docs show` miss
- * suggests from come from the story index too.
+ * been extracted so far. And a listing takes its names and summaries from `summarizeComponents`,
+ * while a single-entry lookup uses the per-id queries, so resolving one component never extracts
+ * the others.
  */
 
 import type { StoryIndex } from 'storybook/internal/types';
 
 import { getComponentIdFromEntry } from '../../../../common/utils/component-id.ts';
-import { selectComponentEntriesByComponentId } from '../../../../common/utils/select-component-entry.ts';
+import {
+  isEligibleStoryEntry,
+  selectComponentEntriesByComponentId,
+} from '../../../../common/utils/select-component-entry.ts';
 import {
   OpenServiceDocgenMissingComponentError,
   OpenServiceMissingServiceError,
 } from '../../../../server-errors.ts';
 import { Tag } from '../../../constants/tags.ts';
-import { readComponent } from '../../services/component-state-key.ts';
-import type { DocgenService } from '../../services/docgen/definition.ts';
+import type { ComponentSummary, DocgenService } from '../../services/docgen/definition.ts';
 import type { StoryDocsService } from '../../services/story-docs/definition.ts';
 import type { ToolsetGetService } from '../../toolset-definition.ts';
 import { toShallowManifests, type DocsAccess, type ResolvedDocsEntry } from './access.ts';
@@ -28,7 +30,6 @@ import type { DocsClassification } from './classify-services.ts';
 import {
   adaptCoreComponent,
   adaptCoreDoc,
-  adaptCoreStories,
   type CoreDocgenComponent,
 } from './manifest-formatter/adapt-core-manifest.ts';
 import type { ComponentManifestV1, DocV1 } from './manifest-formatter/manifest-types.ts';
@@ -59,6 +60,34 @@ function manifestEntries(index: StoryIndex) {
   );
 }
 
+function listComponents(
+  index: StoryIndex,
+  summaries: ComponentSummary[],
+  withStoryIds: boolean
+): Record<string, ComponentManifestV1> {
+  const summaryById = new Map(summaries.map((summary) => [summary.id, summary]));
+  const storiesByComponentId = withStoryIds
+    ? Map.groupBy(
+        Object.values(index.entries).filter(isEligibleStoryEntry),
+        getComponentIdFromEntry
+      )
+    : undefined;
+
+  const components: Record<string, ComponentManifestV1> = {};
+  for (const [id, entry] of selectComponentEntriesByComponentId(manifestEntries(index))) {
+    const { name = id, description, summary } = summaryById.get(id) ?? {};
+    const stories = entry.type === 'story' ? storiesByComponentId?.get(id) : undefined;
+    components[id] = {
+      id,
+      name,
+      ...(description !== undefined ? { description } : {}),
+      ...(summary !== undefined ? { summary } : {}),
+      ...(stories ? { stories: stories.map((story) => ({ id: story.id, name: story.name })) } : {}),
+    };
+  }
+  return components;
+}
+
 /**
  * Derives the visible set from the story index using core's manifest rules.
  *
@@ -67,14 +96,6 @@ function manifestEntries(index: StoryIndex) {
  */
 function classifyIndex(index: StoryIndex): DocsClassification {
   const entries = manifestEntries(index);
-  const selected = selectComponentEntriesByComponentId(entries);
-
-  const storyBasedIds = new Set<string>();
-  for (const [id, entry] of selected) {
-    if (entry.type === 'story') {
-      storyBasedIds.add(id);
-    }
-  }
 
   const attachedDocsByComponent = new Map<string, string[]>();
   const unattachedDocs: DocsClassification['unattachedDocs'] = new Map();
@@ -94,8 +115,7 @@ function classifyIndex(index: StoryIndex): DocsClassification {
   }
 
   return {
-    componentIds: [...selected.keys()],
-    storyBasedIds,
+    componentIds: [...selectComponentEntriesByComponentId(entries).keys()],
     unattachedDocs,
     attachedDocsByComponent,
   };
@@ -141,47 +161,6 @@ export function createServiceDocsAccess({
   const getDocgen = () => getService<DocgenService>('core/docgen', { internal: true });
   const getStoryDocs = () => getService<StoryDocsService>('core/story-docs', { internal: true });
   const getMdx = () => tryGetService<MdxService>(getService, MDX_SERVICE_ID);
-
-  async function listComponents(
-    classification: DocsClassification,
-    withStoryIds: boolean
-  ): Promise<Record<string, ComponentManifestV1>> {
-    // Every component must be listed even without a prior extraction, so load rather than read.
-    const allDocgen = await getDocgen().queries.docgenForAllComponents.loaded();
-
-    const storyDocs = getStoryDocs();
-    const storyBasedIds = withStoryIds
-      ? classification.componentIds.filter((id) => classification.storyBasedIds.has(id))
-      : [];
-    // Per-id loads, so listing without story ids never pays for story-docs extraction.
-    const storiesById = new Map(
-      await Promise.all(
-        storyBasedIds.map(
-          async (id) =>
-            [
-              id,
-              await loadOptionalComponentPayload(storyDocs.queries.storyDocs.loaded({ id })),
-            ] as const
-        )
-      )
-    );
-
-    const components: Record<string, ComponentManifestV1> = {};
-    for (const id of classification.componentIds) {
-      const payload = readComponent(allDocgen, id);
-      components[id] = {
-        id,
-        name: payload?.name ?? id,
-        ...(payload?.description !== undefined ? { description: payload.description } : {}),
-        ...(payload?.summary !== undefined ? { summary: payload.summary } : {}),
-        ...(classification.storyBasedIds.has(id) && withStoryIds
-          ? { stories: adaptCoreStories(storiesById.get(id)?.stories) ?? [] }
-          : {}),
-      };
-    }
-
-    return components;
-  }
 
   async function listDocs(classification: DocsClassification): Promise<Record<string, DocV1>> {
     if (classification.unattachedDocs.size === 0) {
@@ -245,16 +224,16 @@ export function createServiceDocsAccess({
 
   return {
     async list({ withStoryIds }) {
-      const classification = await classify();
-      const [components, docs] = await Promise.all([
-        listComponents(classification, withStoryIds),
-        listDocs(classification),
+      const index = await storyIndex.getIndex();
+      const [summaries, docs] = await Promise.all([
+        getDocgen().commands.summarizeComponents(undefined),
+        listDocs(classifyIndex(index)),
       ]);
-      return toShallowManifests(components, docs);
+      return toShallowManifests(listComponents(index, summaries, withStoryIds), docs);
     },
 
     // A component is named by the last segment of its title, the name the React manifest falls back
-    // to, so that suggesting close ids never runs docgen for every component.
+    // to, so that suggesting close ids reads no service.
     async listNames() {
       const index = await storyIndex.getIndex();
       const components = [...selectComponentEntriesByComponentId(manifestEntries(index))].map(

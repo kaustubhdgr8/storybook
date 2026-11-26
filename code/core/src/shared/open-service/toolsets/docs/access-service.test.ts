@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { IndexEntry, StoryIndex } from 'storybook/internal/types';
+import type { StoryIndex, StoryIndexEntry } from 'storybook/internal/types';
 
 import {
   OpenServiceDocgenMissingComponentError,
@@ -9,7 +9,7 @@ import {
 import type { ToolsetGetService } from '../../toolset-definition.ts';
 import { createServiceDocsAccess } from './access-service.ts';
 
-const storyEntry = (id: string, name: string, tags: string[]): IndexEntry => ({
+const storyEntry = (id: string, name: string, tags: string[]): StoryIndexEntry => ({
   type: 'story',
   subtype: 'story',
   id,
@@ -105,7 +105,7 @@ const guideMdx = {
   },
 };
 
-const docgenForAllComponents = vi.fn();
+const summarizeComponents = vi.fn();
 const docgen = vi.fn();
 const storyDocs = vi.fn();
 const mdxForAllComponents = vi.fn();
@@ -113,10 +113,8 @@ const mdxForComponent = vi.fn();
 
 const services: Record<string, unknown> = {
   'core/docgen': {
-    queries: {
-      docgenForAllComponents: { loaded: docgenForAllComponents },
-      docgen: { loaded: docgen },
-    },
+    queries: { docgen: { loaded: docgen } },
+    commands: { summarizeComponents },
   },
   'core/story-docs': { queries: { storyDocs: { loaded: storyDocs } } },
   'addon-docs/mdx': {
@@ -148,7 +146,10 @@ beforeEach(() => {
     return services[id];
   }) as ToolsetGetService;
 
-  docgenForAllComponents.mockResolvedValue({ zebra: zebraDocgen, alpha: alphaDocgen });
+  summarizeComponents.mockResolvedValue([
+    { id: 'zebra', name: 'Zebra', description: 'Striped', summary: 'A zebra' },
+    { id: 'alpha', name: 'Alpha' },
+  ]);
   mdxForAllComponents.mockResolvedValue({ 'guide--docs': guideMdx });
   // The real per-id loads reject for ids with no component entry in the index.
   const componentPayloads: Record<string, Record<string, unknown>> = {
@@ -181,7 +182,7 @@ beforeEach(() => {
 });
 
 describe('createServiceDocsAccess listNames', () => {
-  it('names components and standalone docs by their title, without docgen', async () => {
+  it('names components and standalone docs by their title, without reading a service', async () => {
     const names = await createAccess().listNames!();
 
     expect(names).toEqual([
@@ -190,7 +191,7 @@ describe('createServiceDocsAccess listNames', () => {
       { id: 'only-docs', name: 'only-docs' },
       { id: 'guide--docs', name: 'guide' },
     ]);
-    expect(docgenForAllComponents).not.toHaveBeenCalled();
+    expect(getService).not.toHaveBeenCalled();
   });
 
   it('names a component by the last segment of its title, without spaces', async () => {
@@ -211,7 +212,7 @@ describe('createServiceDocsAccess listNames', () => {
 });
 
 describe('createServiceDocsAccess list', () => {
-  it('lists manifest-tagged components in story-index order', async () => {
+  it('lists manifest-tagged components in story-index order, as the component summaries describe them', async () => {
     const manifests = await createAccess().list({ withStoryIds: false });
 
     expect(Object.keys(manifests.componentManifest.components)).toEqual([
@@ -225,12 +226,26 @@ describe('createServiceDocsAccess list', () => {
       description: 'Striped',
       summary: 'A zebra',
     });
-    // No docgen payload yet: the id stands in for the name.
+  });
+
+  it('names a component the summaries leave out by its id', async () => {
+    const manifests = await createAccess().list({ withStoryIds: false });
+
     expect(manifests.componentManifest.components['only-docs']).toEqual({
       id: 'only-docs',
       name: 'only-docs',
     });
   });
+
+  it.each([false, true])(
+    'lists components without extracting docgen or story docs (withStoryIds=%s)',
+    async (withStoryIds) => {
+      await createAccess().list({ withStoryIds });
+
+      expect(docgen).not.toHaveBeenCalled();
+      expect(getService).not.toHaveBeenCalledWith('core/story-docs', expect.anything());
+    }
+  );
 
   it('omits untagged entries from both manifests', async () => {
     const manifests = await createAccess().list({ withStoryIds: false });
@@ -239,25 +254,41 @@ describe('createServiceDocsAccess list', () => {
     expect(manifests.docsManifest?.docs).not.toHaveProperty('untagged--docs');
   });
 
-  it('skips story-docs entirely when story ids are not requested', async () => {
+  it('leaves the stories out when story ids are not requested', async () => {
     const manifests = await createAccess().list({ withStoryIds: false });
 
-    expect(storyDocs).not.toHaveBeenCalled();
     expect(manifests.componentManifest.components.alpha).not.toHaveProperty('stories');
   });
 
-  it('resolves story ids per component id when they are requested', async () => {
+  it('lists the stories of each story-based component from the index when story ids are requested', async () => {
     const manifests = await createAccess().list({ withStoryIds: true });
 
     expect(manifests.componentManifest.components.alpha?.stories).toEqual([
-      { id: 'alpha--primary', name: 'Primary', snippet: '<Alpha />' },
+      { id: 'alpha--primary', name: 'Primary' },
       { id: 'alpha--secondary', name: 'Secondary' },
     ]);
-    expect(storyDocs).toHaveBeenCalledWith({ id: 'alpha' });
-    expect(storyDocs).toHaveBeenCalledWith({ id: 'zebra' });
-    // A docs-only component has no stories to resolve.
-    expect(storyDocs).not.toHaveBeenCalledWith({ id: 'only-docs' });
+    expect(manifests.componentManifest.components.zebra?.stories).toEqual([
+      { id: 'zebra--primary', name: 'Primary' },
+    ]);
     expect(manifests.componentManifest.components['only-docs']).not.toHaveProperty('stories');
+  });
+
+  it('lists a story without the manifest tag under its listed component, as resolve does', async () => {
+    index = {
+      v: 5,
+      entries: {
+        'alpha--primary': fullIndex.entries['alpha--primary'],
+        'alpha--internal': storyEntry('alpha--internal', 'Internal', ['dev']),
+        'alpha--play': { ...storyEntry('alpha--play', 'Play', ['manifest']), subtype: 'test' },
+      },
+    };
+
+    const manifests = await createAccess().list({ withStoryIds: true });
+
+    expect(manifests.componentManifest.components.alpha?.stories).toEqual([
+      { id: 'alpha--primary', name: 'Primary' },
+      { id: 'alpha--internal', name: 'Internal' },
+    ]);
   });
 
   it('names standalone docs from the index and summarizes them from MDX', async () => {

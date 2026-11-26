@@ -108,10 +108,14 @@ function serviceToolset() {
   const services: Record<string, object> = {
     'core/docgen': {
       queries: {
-        docgenForAllComponents: { loaded: async () => ({ button: docgenPayload }) },
         docgen: {
           loaded: async ({ id }: { id: string }) => (id === 'button' ? docgenPayload : undefined),
         },
+      },
+      commands: {
+        summarizeComponents: async () => [
+          { id: 'button', name: 'Button', description: 'A button', summary: 'Clickable' },
+        ],
       },
     },
     'core/story-docs': {
@@ -180,7 +184,7 @@ function manifestToolset() {
 }
 
 async function renderList(toolset: ReturnType<typeof createDocsToolset>, withStoryIds: boolean) {
-  return (await toolset.methods.list.handler({ withStoryIds })).markdown;
+  return [(await toolset.methods.list.handler({ withStoryIds })).markdown].flat().join('\n');
 }
 
 async function renderShow(toolset: ReturnType<typeof createDocsToolset>, id: string) {
@@ -288,10 +292,8 @@ describe('docs tools render the same text in dev and from a built Storybook', ()
   function devAccess() {
     const services: Record<string, object> = {
       'core/docgen': {
-        queries: {
-          docgenForAllComponents: { loaded: async () => ({}) },
-          docgen: { loaded: async () => undefined },
-        },
+        queries: { docgen: { loaded: async () => undefined } },
+        commands: { summarizeComponents: async () => [{ id: componentId, name: 'Billboard' }] },
       },
       'core/story-docs': {
         queries: {
@@ -346,12 +348,17 @@ describe('docs tools render the same text in dev and from a built Storybook', ()
     return createDocsToolset({ docsAccess: staticAccess() });
   }
 
-  it.each([false, true])('list with withStoryIds=%s', async (withStoryIds) => {
-    const dev = await renderList(devToolset(), withStoryIds);
+  it.each([false, true])(
+    'list with withStoryIds=%s, apart from a built Storybook naming a componentless component by its id',
+    async (withStoryIds) => {
+      const dev = await renderList(devToolset(), withStoryIds);
 
-    expect(dev).toContain(`- ${componentId} (${componentId})`);
-    expect(await renderList(staticToolset(), withStoryIds)).toBe(dev);
-  });
+      expect(dev).toContain(`- Billboard (${componentId})`);
+      expect(await renderList(staticToolset(), withStoryIds)).toBe(
+        dev.replace(`- Billboard (${componentId})`, `- ${componentId} (${componentId})`)
+      );
+    }
+  );
 
   it('show names the stories of a componentless component in both', async () => {
     const dev = await renderShow(devToolset(), componentId);
